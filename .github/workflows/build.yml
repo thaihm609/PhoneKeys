@@ -62,3 +62,28 @@ jobs:
         with:
           name: PhoneKeys-esp32-firmware
           path: esp32-bridge/.pio/build/*/firmware.bin
+
+  release:
+    needs: [android, ios, esp32]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Publish release "latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir up
+          cp dist/PhoneKeys-android/app-release.apk up/PhoneKeys.apk
+          cp dist/PhoneKeys-ios/PhoneKeys.ipa up/PhoneKeys.ipa
+          for d in dist/PhoneKeys-esp32-firmware/*/; do
+            cp "$d/firmware.bin" "up/esp32-bridge-$(basename "$d").bin"
+          done
+          ls -la up
+          gh release delete latest -y --cleanup-tag -R "$GITHUB_REPOSITORY" || true
+          gh release create latest up/* -R "$GITHUB_REPOSITORY" \
+            --title "PhoneKeys – bản mới nhất" \
+            --notes "PhoneKeys.apk: cài trên Android. PhoneKeys.ipa: cài bằng SideStore. esp32-bridge-*.bin: firmware cho mạch ESP32 (chọn đúng loại chip)."
