@@ -1,0 +1,20 @@
+# Build iOS dự phòng trên Codemagic (máy Mac miễn phí 500 phút/tháng): codemagic.io
+workflows:
+  ios-unsigned:
+    name: PhoneKeys iOS (IPA cho SideStore)
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    scripts:
+      - name: Build unsigned IPA
+        script: |
+          brew install xcodegen
+          cd ios
+          xcodegen generate
+          xcodebuild -project PhoneKeys.xcodeproj -target PhoneKeys \
+            -configuration Release -sdk iphoneos SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/PhoneKeys.app Payload/
+          zip -qr PhoneKeys.ipa Payload
+    artifacts:
+      - ios/PhoneKeys.ipa
