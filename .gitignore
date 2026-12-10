@@ -1,0 +1,7 @@
+.gradle/
+build/
+.pio/
+*.xcodeproj/
+Payload/
+*.ipa
+local.properties
