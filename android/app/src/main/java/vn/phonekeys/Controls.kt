@@ -23,7 +23,16 @@ sealed class Action {
 
 // ================= Thành phần trên màn hình (toạ độ theo ô lưới) =================
 
-sealed class Element(val x: Float, val y: Float, val w: Float, val h: Float)
+sealed class Element(val x: Float, val y: Float, val w: Float, val h: Float) {
+    /** Chỉ dùng cho trang "square": bám mép trái / giữa / mép phải màn hình. */
+    var anchor = ANCHOR_L
+}
+
+const val ANCHOR_L = 0
+const val ANCHOR_C = 1
+const val ANCHOR_R = 2
+
+fun <T : Element> T.anchor(a: Int): T { anchor = a; return this }
 
 /** style: 0 thường, 1 phụ (modifier/chức năng), 2 nút tròn (tay cầm) */
 class Btn(val label: String, val action: Action, x: Float, y: Float, w: Float = 1f, h: Float = 1f, val style: Int = 0) :
@@ -48,6 +57,9 @@ class Panel(
     val elements: List<Element>,
     val portrait: Boolean = false,
     val airMouse: Boolean = false,
+    /** Ô vuông (nút tròn không méo); cụm trái bám mép trái, cụm phải rộng [side] ô bám mép phải. */
+    val square: Boolean = false,
+    val side: Float = 6f,
 )
 
 // ================= Trình dựng hàng phím =================
@@ -171,26 +183,33 @@ object Panels {
         portrait = true, airMouse = true,
     )
 
-    /** Tay cầm kiểu Xbox – dùng cho giả lập (RetroArch, Lemuroid, PPSSPP, Dolphin…) trên Android TV. */
+    /**
+     * Tay cầm cho giả lập (RetroArch, Lemuroid, PPSSPP, Dolphin…) trên Android TV.
+     * Bố cục kiểu PlayStation: D-pad bên trái, A/B/X/Y bên phải, 2 cần analog ở giữa phía dưới.
+     */
     val gamepad = Panel(
-        "Tay cầm", 16f, 8f, listOf(
-            Btn("L2", Action.Pad(Hid.PAD_L2), 0f, 0f, 2f, 1f, 1),
-            Btn("L1", Action.Pad(Hid.PAD_L1), 2f, 0f, 2f, 1f, 1),
-            Btn("R1", Action.Pad(Hid.PAD_R1), 12f, 0f, 2f, 1f, 1),
-            Btn("R2", Action.Pad(Hid.PAD_R2), 14f, 0f, 2f, 1f, 1),
-            Stick(false, 0f, 1f, 4.5f, 3.5f),
-            DPad(0f, 4.5f, 4.5f, 3.5f),
-            Btn("Select", Action.Pad(Hid.PAD_SELECT), 5.5f, 2.5f, 2f, 1f, 1),
-            Btn("Start", Action.Pad(Hid.PAD_START), 8.5f, 2.5f, 2f, 1f, 1),
-            Btn("Home", Action.Pad(Hid.PAD_MODE), 7f, 4f, 2f, 1f, 1),
-            Btn("L3", Action.Pad(Hid.PAD_L3), 5f, 6.5f, 2f, 1.5f, 1),
-            Btn("R3", Action.Pad(Hid.PAD_R3), 9f, 6.5f, 2f, 1.5f, 1),
-            Btn("Y", Action.Pad(Hid.PAD_Y), 13.33f, 1f, 1.33f, 1.33f, 2),
-            Btn("X", Action.Pad(Hid.PAD_X), 12f, 2.33f, 1.33f, 1.33f, 2),
-            Btn("B", Action.Pad(Hid.PAD_B), 14.67f, 2.33f, 1.33f, 1.33f, 2),
-            Btn("A", Action.Pad(Hid.PAD_A), 13.33f, 3.67f, 1.33f, 1.33f, 2),
-            Stick(true, 11.5f, 5f, 4.5f, 3f),
-        )
+        "Tay cầm", 21f, 8f, listOf(
+            // Cụm trái
+            Btn("L2", Action.Pad(Hid.PAD_L2), 0.3f, 0.2f, 2.7f, 1f, 1),
+            Btn("L1", Action.Pad(Hid.PAD_L1), 3.1f, 0.2f, 2.7f, 1f, 1),
+            DPad(0.6f, 1.6f, 4.6f, 4.6f),
+            // Cụm giữa
+            Btn("Select", Action.Pad(Hid.PAD_SELECT), -3.9f, 0.5f, 2.2f, 0.9f, 1).anchor(ANCHOR_C),
+            Btn("⌂", Action.Pad(Hid.PAD_MODE), -0.65f, 0.35f, 1.3f, 1.3f, 2).anchor(ANCHOR_C),
+            Btn("Start", Action.Pad(Hid.PAD_START), 1.7f, 0.5f, 2.2f, 0.9f, 1).anchor(ANCHOR_C),
+            Btn("L3", Action.Pad(Hid.PAD_L3), -3.9f, 1.95f, 2.2f, 0.9f, 1).anchor(ANCHOR_C),
+            Btn("R3", Action.Pad(Hid.PAD_R3), 1.7f, 1.95f, 2.2f, 0.9f, 1).anchor(ANCHOR_C),
+            Stick(false, -4.4f, 3.2f, 4.2f, 4.6f).anchor(ANCHOR_C),
+            Stick(true, 0.2f, 3.2f, 4.2f, 4.6f).anchor(ANCHOR_C),
+            // Cụm phải
+            Btn("R1", Action.Pad(Hid.PAD_R1), 0.2f, 0.2f, 2.7f, 1f, 1).anchor(ANCHOR_R),
+            Btn("R2", Action.Pad(Hid.PAD_R2), 3.0f, 0.2f, 2.7f, 1f, 1).anchor(ANCHOR_R),
+            Btn("Y", Action.Pad(Hid.PAD_Y), 2.2f, 1.55f, 1.55f, 1.55f, 2).anchor(ANCHOR_R),
+            Btn("X", Action.Pad(Hid.PAD_X), 0.6f, 3.15f, 1.55f, 1.55f, 2).anchor(ANCHOR_R),
+            Btn("B", Action.Pad(Hid.PAD_B), 3.8f, 3.15f, 1.55f, 1.55f, 2).anchor(ANCHOR_R),
+            Btn("A", Action.Pad(Hid.PAD_A), 2.2f, 4.75f, 1.55f, 1.55f, 2).anchor(ANCHOR_R),
+        ),
+        square = true, side = 6f,
     )
 
     val all = listOf(gameKeyboard, fullKeyboard, functionKeys, shortcuts, touchpad, airMouse, gamepad)

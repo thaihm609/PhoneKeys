@@ -83,8 +83,22 @@ class HidDevice(private val ctx: Context, private val onStatus: (String, Boolean
 
     private val proxyListener = object : BluetoothProfile.ServiceListener {
         override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-            val p = proxy as BluetoothHidDevice
-            hid = p
+            hid = proxy as BluetoothHidDevice
+            register()
+        }
+
+        override fun onServiceDisconnected(profile: Int) {
+            hid = null; host = null
+            status("Dịch vụ Bluetooth HID bị ngắt", false)
+        }
+    }
+
+    @Volatile private var stopping = false
+    private var retries = 0
+
+    private fun register() {
+            val p = hid ?: return
+            if (stopping) return
             val sdp = BluetoothHidDeviceAppSdpSettings(
                 "PhoneKeys", "Keyboard, mouse & gamepad", "PhoneKeys",
                 BluetoothHidDevice.SUBCLASS1_COMBO, Hid.DESCRIPTOR
@@ -96,22 +110,23 @@ class HidDevice(private val ctx: Context, private val onStatus: (String, Boolean
             if (!p.registerApp(sdp, null, qos, executor, callback)) {
                 status("Đăng ký thất bại – ROM có thể đã chặn HID Device", false)
             }
-        }
-
-        override fun onServiceDisconnected(profile: Int) {
-            hid = null; host = null
-            status("Dịch vụ Bluetooth HID bị ngắt", false)
-        }
     }
 
     private val callback = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
             if (registered) {
+                retries = 0
                 status("Sẵn sàng – bấm “Kết nối” để chọn TV/iPad")
                 pluggedDevice?.let { hid?.connect(it) }
             } else {
                 host = null
-                status("Thiết bị ảo đã tắt", false)
+                // Bị hệ thống gỡ (vd app khác chiếm, Bluetooth khởi động lại) → tự đăng ký lại
+                if (!stopping && retries++ < 3) {
+                    status("Đang khởi động lại thiết bị ảo…", false)
+                    h.postDelayed({ register() }, 1500)
+                } else if (!stopping) {
+                    status("Thiết bị ảo đã tắt – mở lại app", false)
+                }
             }
         }
 
@@ -156,6 +171,7 @@ class HidDevice(private val ctx: Context, private val onStatus: (String, Boolean
     fun disconnect() { host?.let { hid?.disconnect(it) } }
 
     fun stop() {
+        stopping = true
         h.post {
             sendNow(Hid.ID_KEYBOARD, ByteArray(Hid.KEYBOARD_LEN))
             sendNow(Hid.ID_MOUSE, ByteArray(Hid.MOUSE_LEN))

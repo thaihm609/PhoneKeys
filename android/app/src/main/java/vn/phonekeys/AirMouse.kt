@@ -5,6 +5,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
 import android.view.Surface
 import kotlin.math.abs
 import kotlin.math.sign
@@ -37,13 +40,23 @@ class AirMouse(
     private val g = floatArrayOf(0f, 0f, 9.81f)
     private var lastT = 0L
 
+    // Cảm biến chạy trên luồng riêng ưu tiên cao, không bị giao diện làm chậm
+    private val thread = HandlerThread("air-mouse", Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
+    private val handler = Handler(thread.looper)
+
+    @Volatile private var rot = 0
+
     fun start() {
         if (running || gyro == null) return
         running = true
         lastT = 0L
-        sm?.registerListener(this, gyro, SensorManager.SENSOR_DELAY_FASTEST)
-        gravSensor?.let { sm?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+        rot = rotation()
+        sm?.registerListener(this, gyro, SensorManager.SENSOR_DELAY_FASTEST, handler)
+        gravSensor?.let { sm?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME, handler) }
     }
+
+    /** Gọi khi xoay màn hình. */
+    fun updateRotation() { rot = rotation() }
 
     fun stop() {
         if (!running) return
@@ -72,7 +85,7 @@ class AirMouse(
         val up = norm(g) ?: return
 
         // Hướng chĩa: cạnh trên màn hình; nếu máy đang dựng đứng thì dùng mặt lưng máy
-        var p = when (rotation()) {
+        var p = when (rot) {
             Surface.ROTATION_90 -> floatArrayOf(-1f, 0f, 0f)
             Surface.ROTATION_180 -> floatArrayOf(0f, -1f, 0f)
             Surface.ROTATION_270 -> floatArrayOf(1f, 0f, 0f)
@@ -87,16 +100,16 @@ class AirMouse(
         val yaw = soft(dot(w, up))       // rad/s, dương = quay sang trái
         val pitch = soft(dot(w, right))  // rad/s, dương = hất lên
 
-        // Gia tốc nhẹ: lia chậm thì chính xác, lia nhanh thì đi xa
-        val k = 750f * speed
-        val ax = 0.6f + 0.4f * (abs(yaw) / 1.5f).coerceAtMost(2f)
-        val ay = 0.6f + 0.4f * (abs(pitch) / 1.5f).coerceAtMost(2f)
+        // Gia tốc nhẹ: lia chậm vẫn bám tay, lia nhanh thì đi xa hơn
+        val k = 1100f * speed
+        val ax = 0.85f + 0.25f * (abs(yaw) / 1.5f).coerceAtMost(2f)
+        val ay = 0.85f + 0.25f * (abs(pitch) / 1.5f).coerceAtMost(2f)
         hid.mouseMove(-yaw * dt * k * ax, -pitch * dt * k * ay)
     }
 
     /** Vùng chết mềm để con trỏ không rung khi cầm yên. */
     private fun soft(v: Float): Float {
-        val dead = 0.02f
+        val dead = 0.012f
         return if (abs(v) < dead) 0f else v - sign(v) * dead
     }
 

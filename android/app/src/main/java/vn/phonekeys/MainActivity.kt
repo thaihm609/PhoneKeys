@@ -108,6 +108,11 @@ class MainActivity : Activity() {
         controls.releaseAll()   // tránh kẹt phím khi chuyển app
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        air.updateRotation()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideSystemBars()

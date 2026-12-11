@@ -62,20 +62,33 @@ class ControlView(ctx: Context, private val input: InputState, private val hid: 
     private fun cw() = width / panel.cols
     private fun ch() = height / panel.rows
 
-    private fun rectOf(e: Element, out: RectF = r, pad: Float = min(cw(), ch()) * 0.05f): RectF {
-        out.set(e.x * cw() + pad, e.y * ch() + pad, (e.x + e.w) * cw() - pad, (e.y + e.h) * ch() - pad)
+    /** Kích thước 1 ô (ô vuông với trang square). */
+    private fun unit() = min(cw(), ch())
+
+    private fun rectOf(e: Element, out: RectF = r, pad: Float = unit() * 0.05f): RectF {
+        if (!panel.square) {
+            out.set(e.x * cw() + pad, e.y * ch() + pad, (e.x + e.w) * cw() - pad, (e.y + e.h) * ch() - pad)
+        } else {
+            val u = unit()
+            val y0 = (height - panel.rows * u) / 2f
+            val x0 = when (e.anchor) {
+                ANCHOR_C -> width / 2f
+                ANCHOR_R -> width - panel.side * u
+                else -> 0f
+            }
+            out.set(x0 + e.x * u + pad, y0 + e.y * u + pad, x0 + (e.x + e.w) * u - pad, y0 + (e.y + e.h) * u - pad)
+        }
         return out
     }
 
-    private fun hit(x: Float, y: Float): Element? {
-        val gx = x / cw(); val gy = y / ch()
-        return panel.elements.lastOrNull { gx >= it.x && gx < it.x + it.w && gy >= it.y && gy < it.y + it.h }
-    }
+    private val hitRect = RectF()
+    private fun hit(x: Float, y: Float): Element? =
+        panel.elements.lastOrNull { rectOf(it, hitRect, 0f).contains(x, y) }
 
     // ================= Vẽ =================
 
     override fun onDraw(canvas: Canvas) {
-        val unit = min(cw(), ch())
+        val unit = unit()
         val radius = unit * 0.18f
         for (e in panel.elements) {
             val rc = rectOf(e)
@@ -84,11 +97,12 @@ class ControlView(ctx: Context, private val input: InputState, private val hid: 
                     val held = tracks.values.any { it.el === e }
                     val p = when {
                         held -> pDown
+                        e.style == 2 -> faceColor(e) ?: pRound
                         e.style == 1 -> pMod
-                        e.style == 2 -> pRound
                         else -> pKey
                     }
-                    if (e.style == 2) canvas.drawOval(rc, p) else canvas.drawRoundRect(rc, radius, radius, p)
+                    if (e.style == 2) canvas.drawCircle(rc.centerX(), rc.centerY(), min(rc.width(), rc.height()) / 2, p)
+                    else canvas.drawRoundRect(rc, radius, radius, p)
                     pText.textSize = (min(rc.width(), rc.height()) * 0.36f).coerceAtMost(unit * 0.4f)
                     label(canvas, e.label, rc, pText)
                 }
@@ -109,16 +123,16 @@ class ControlView(ctx: Context, private val input: InputState, private val hid: 
                     label(canvas, "⇕", rc, pHint)
                 }
                 is Stick -> {
-                    canvas.drawRoundRect(rc, radius, radius, pArea)
                     val t = tracks.values.firstOrNull { it.el === e }
-                    val base = min(rc.width(), rc.height()) * 0.32f
+                    val base = min(rc.width(), rc.height()) * 0.36f
+                    canvas.drawCircle(rc.centerX(), rc.centerY(), min(rc.width(), rc.height()) * 0.48f, pArea)
                     val cx = t?.originX ?: rc.centerX()
                     val cy = t?.originY ?: rc.centerY()
                     canvas.drawCircle(cx, cy, base, pLine)
                     canvas.drawCircle(cx + (t?.knobX ?: 0f) * base, cy + (t?.knobY ?: 0f) * base, base * 0.45f, pKnob)
                     if (t == null) {
                         pHint.textSize = unit * 0.28f
-                        canvas.drawText(if (e.right) "Cần phải" else "Cần trái", rc.centerX(), rc.bottom - unit * 0.2f, pHint)
+                        canvas.drawText(if (e.right) "R" else "L", rc.centerX(), rc.centerY() - (pHint.descent() + pHint.ascent()) / 2, pHint)
                     }
                 }
                 is DPad -> {
@@ -127,6 +141,16 @@ class ControlView(ctx: Context, private val input: InputState, private val hid: 
                 }
             }
         }
+    }
+
+    // Màu nút A/B/X/Y kiểu Xbox (đã làm dịu cho nền tối)
+    private val faceA = paint("#2E7D4F")
+    private val faceB = paint("#9E3B3B")
+    private val faceX = paint("#2F5FA8")
+    private val faceY = paint("#A88A2A")
+    private fun faceColor(b: Btn): Paint? = when ((b.action as? Action.Pad)?.button) {
+        Hid.PAD_A -> faceA; Hid.PAD_B -> faceB; Hid.PAD_X -> faceX; Hid.PAD_Y -> faceY
+        else -> null
     }
 
     private fun label(c: Canvas, text: String, rc: RectF, p: Paint) {
@@ -225,7 +249,7 @@ class ControlView(ctx: Context, private val input: InputState, private val hid: 
             }
             is Stick -> {
                 val rc = rectOf(el, RectF())
-                val base = min(rc.width(), rc.height()) * 0.32f
+                val base = min(rc.width(), rc.height()) * 0.36f
                 var vx = (x - t.originX) / base
                 var vy = (y - t.originY) / base
                 val len = hypot(vx, vy)
