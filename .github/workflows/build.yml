@@ -65,6 +65,9 @@ jobs:
             --notes "PhoneKeys.apk: cài trên Android. PhoneKeys.ipa: cài bằng SideStore (được thêm vào khi bản iOS build xong). esp32-bridge-*.bin: firmware cho mạch ESP32 (chọn đúng loại chip)."
 
   ios:
+    # Máy Mac của GitHub hiện không cấp được cho tài khoản này → chỉ chạy khi bấm "Run workflow".
+    # Build iOS bằng Codemagic (codemagic.yaml).
+    if: github.event_name == 'workflow_dispatch'
     needs: release
     runs-on: macos-15
     permissions:

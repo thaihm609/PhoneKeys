@@ -10,30 +10,43 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 
 @SuppressLint("MissingPermission")
 class MainActivity : Activity() {
 
-    private lateinit var hid: HidKeyboard
-    private lateinit var keyboard: KeyboardView
+    private lateinit var prefs: SharedPreferences
+    private lateinit var hid: HidDevice
+    private lateinit var input: InputState
+    private lateinit var controls: ControlView
+    private lateinit var air: AirMouse
     private lateinit var statusText: TextView
-    private var layoutIndex = 0
+    private val tabButtons = mutableListOf<Button>()
+    private var panelIndex = 0
+    private var resumed = false
 
     private var onFound: ((BluetoothDevice) -> Unit)? = null
     private var pendingBond: BluetoothDevice? = null
+
+    private val dp get() = resources.displayMetrics.density
 
     private val btReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -52,14 +65,20 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        prefs = getSharedPreferences("phonekeys", MODE_PRIVATE)
 
-        hid = HidKeyboard(this) { text, connected ->
+        hid = HidDevice(this) { text, connected ->
             statusText.text = text
             statusText.setTextColor(if (connected) Color.parseColor("#6EE7A0") else Color.parseColor("#C9CED8"))
         }
-        keyboard = KeyboardView(this) { report -> hid.send(report) }
+        input = InputState(hid)
+        controls = ControlView(this, input, hid)
+        air = AirMouse(this, hid, { input.airPaused }, { displayRotation() })
+        applySettings()
+
         setContentView(buildUi())
         hideSystemBars()
+        selectPanel(prefs.getInt("panel", 0).coerceIn(0, Panels.all.size - 1))
 
         registerReceiver(btReceiver, IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_FOUND)
@@ -71,13 +90,22 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterReceiver(btReceiver)
+        air.stop()
         hid.stop()
         super.onDestroy()
     }
 
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        updateAir()
+    }
+
     override fun onPause() {
         super.onPause()
-        keyboard.releaseAll()   // tránh kẹt phím khi chuyển app
+        resumed = false
+        air.stop()
+        controls.releaseAll()   // tránh kẹt phím khi chuyển app
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -85,15 +113,37 @@ class MainActivity : Activity() {
         if (hasFocus) hideSystemBars()
     }
 
-    // ---------- Giao diện ----------
+    // Chuột bay: nút âm lượng của điện thoại = click trái / phải (như nút trên điều khiển LG)
+    private val volumeAsClick get() = Panels.all[panelIndex].airMouse && prefs.getBoolean("volClick", true)
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (volumeAsClick && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
+            if (event.repeatCount == 0) input.press(volumeAction(keyCode))
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (volumeAsClick && (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)) {
+            input.release(volumeAction(keyCode))
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private val leftClick = Action.Mouse(Hid.MOUSE_LEFT)
+    private val rightClick = Action.Mouse(Hid.MOUSE_RIGHT)
+    private fun volumeAction(keyCode: Int) = if (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) leftClick else rightClick
+
+    // ================= Giao diện =================
 
     private fun buildUi(): View {
-        val dp = resources.displayMetrics.density
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Color.parseColor("#0E1015"))
-            setPadding((8 * dp).toInt(), 0, (8 * dp).toInt(), 0)
+            setPadding((8 * dp).toInt(), 0, (4 * dp).toInt(), 0)
         }
         statusText = TextView(this).apply {
             text = "Đang khởi động…"
@@ -102,30 +152,62 @@ class MainActivity : Activity() {
             maxLines = 1
         }
         bar.addView(statusText, LinearLayout.LayoutParams(0, -2, 1f))
+        bar.addView(smallButton("⚙") { showSettings() })
+        bar.addView(smallButton("Kết nối") { showDevicePicker() })
 
-        fun button(label: String, action: () -> Unit) = Button(this).apply {
-            text = label
-            textSize = 12f
-            isAllCaps = false
-            setOnClickListener { action() }
-            bar.addView(this, LinearLayout.LayoutParams(-2, (40 * dp).toInt()))
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        Panels.all.forEachIndexed { i, p ->
+            val b = smallButton(p.name) { selectPanel(i) }
+            tabButtons += b
+            tabs.addView(b)
         }
-        button("Kết nối") { showDevicePicker() }
-        button("Cho tìm thấy") { makeDiscoverable() }
-        button("Ngắt") { hid.disconnect() }
-        val layoutBtn = button("Bố cục: Game") {}
-        layoutBtn.setOnClickListener {
-            layoutIndex = (layoutIndex + 1) % Layouts.all.size
-            keyboard.layout = Layouts.all[layoutIndex]
-            layoutBtn.text = "Bố cục: ${keyboard.layout.name}"
+        val tabScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            setBackgroundColor(Color.parseColor("#0E1015"))
+            addView(tabs)
         }
 
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(bar, LinearLayout.LayoutParams(-1, (48 * dp).toInt()))
-            addView(keyboard, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(bar, LinearLayout.LayoutParams(-1, (42 * dp).toInt()))
+            addView(tabScroll, LinearLayout.LayoutParams(-1, (40 * dp).toInt()))
+            addView(controls, LinearLayout.LayoutParams(-1, 0, 1f))
         }
     }
+
+    private fun smallButton(label: String, action: () -> Unit) = Button(this).apply {
+        text = label
+        textSize = 12f
+        isAllCaps = false
+        minWidth = 0
+        minimumWidth = 0
+        setPadding((12 * dp).toInt(), 0, (12 * dp).toInt(), 0)
+        setOnClickListener { action() }
+        layoutParams = LinearLayout.LayoutParams(-2, (38 * dp).toInt())
+    }
+
+    private fun selectPanel(i: Int) {
+        panelIndex = i
+        prefs.edit().putInt("panel", i).apply()
+        val p = Panels.all[i]
+        controls.panel = p
+        tabButtons.forEachIndexed { j, b ->
+            b.setTextColor(if (j == i) Color.parseColor("#4F8CFF") else Color.WHITE)
+        }
+        requestedOrientation =
+            if (p.portrait) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        updateAir()
+        if (p.airMouse && !air.available) statusText.text = "Máy không có con quay hồi chuyển – chuột bay không dùng được"
+    }
+
+    private fun updateAir() {
+        if (resumed && Panels.all[panelIndex].airMouse) air.start() else air.stop()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun displayRotation(): Int =
+        if (Build.VERSION.SDK_INT >= 30) display?.rotation ?: 0 else windowManager.defaultDisplay.rotation
 
     private fun hideSystemBars() {
         if (Build.VERSION.SDK_INT >= 30) {
@@ -141,7 +223,58 @@ class MainActivity : Activity() {
         }
     }
 
-    // ---------- Chọn máy chơi game ----------
+    // ================= Cài đặt =================
+
+    private fun applySettings() {
+        controls.touchSpeed = prefs.getFloat("touchSpeed", 1.5f)
+        controls.haptics = prefs.getBoolean("haptics", true)
+        air.speed = prefs.getFloat("airSpeed", 1f)
+        hid.fastLink = prefs.getBoolean("fastLink", true)
+    }
+
+    private fun showSettings() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * dp).toInt(), (12 * dp).toInt(), (20 * dp).toInt(), 0)
+        }
+        fun slider(title: String, key: String, def: Float) {
+            val label = TextView(this)
+            val bar = SeekBar(this).apply {
+                max = 50   // 0.2 … 5.2
+                progress = ((prefs.getFloat(key, def) - 0.2f) * 10).toInt().coerceIn(0, 50)
+            }
+            fun show() { label.text = "$title: ${"%.1f".format(0.2f + bar.progress / 10f)}×" }
+            show()
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                    show(); prefs.edit().putFloat(key, 0.2f + p / 10f).apply(); applySettings()
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
+            })
+            box.addView(label); box.addView(bar)
+        }
+        fun check(title: String, key: String, def: Boolean) {
+            box.addView(CheckBox(this).apply {
+                text = title
+                isChecked = prefs.getBoolean(key, def)
+                setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean(key, v).apply(); applySettings() }
+            })
+        }
+        slider("Tốc độ touchpad", "touchSpeed", 1.5f)
+        slider("Tốc độ chuột bay", "airSpeed", 1f)
+        check("Phản hồi nhanh (giữ Bluetooth luôn thức, tốn pin hơn chút)", "fastLink", true)
+        check("Rung khi bấm", "haptics", true)
+        check("Chuột bay: nút âm lượng = click trái/phải", "volClick", true)
+
+        AlertDialog.Builder(this)
+            .setTitle("Cài đặt")
+            .setView(box)
+            .setPositiveButton("Xong", null)
+            .show()
+    }
+
+    // ================= Chọn máy =================
 
     private fun showDevicePicker() {
         if (!hasPermissions()) return requestPermissions(neededPermissions(), 1)
@@ -164,6 +297,8 @@ class MainActivity : Activity() {
                 if (d.bondState == BluetoothDevice.BOND_BONDED) hid.connect(d)
                 else { pendingBond = d; d.createBond() }
             }
+            .setNeutralButton("Cho tìm thấy") { _, _ -> makeDiscoverable() }
+            .setPositiveButton("Ngắt kết nối") { _, _ -> hid.disconnect() }
             .setNegativeButton("Đóng", null)
             .setOnDismissListener { onFound = null; hid.adapter?.cancelDiscovery() }
             .show()
@@ -175,7 +310,7 @@ class MainActivity : Activity() {
             .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 180))
     }
 
-    // ---------- Quyền ----------
+    // ================= Quyền =================
 
     private fun neededPermissions(): Array<String> =
         if (Build.VERSION.SDK_INT >= 31) arrayOf(
