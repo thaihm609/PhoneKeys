@@ -28,7 +28,16 @@ import kotlin.math.abs
  *    tránh phím đầu tiên bị trễ sau lúc ngồi yên.
  */
 @SuppressLint("MissingPermission")
-class HidDevice(private val ctx: Context, private val onStatus: (String, Boolean) -> Unit) {
+class HidDevice(private val ctx: Context) {
+
+    /** Giao diện đăng ký để nhận trạng thái; null khi không có màn hình nào mở. */
+    @Volatile var onStatus: ((String, Boolean) -> Unit)? = null
+    @Volatile var lastStatus = "Đang khởi động…"
+        private set
+
+    private val prefs = ctx.getSharedPreferences("phonekeys", Context.MODE_PRIVATE)
+    @Volatile private var userDisconnected = false
+    private var reconnectTries = 0
 
     companion object {
         private const val MOVE_INTERVAL_MS = 8L
@@ -67,7 +76,16 @@ class HidDevice(private val ctx: Context, private val onStatus: (String, Boolean
     private fun now() = SystemClock.uptimeMillis()
 
     private fun status(text: String, connected: Boolean = isConnected) {
-        main.post { onStatus(text, connected) }
+        lastStatus = text
+        main.post { onStatus?.invoke(text, connected) }
+    }
+
+    /** Thử nối lại máy đã dùng lần trước (TV/iPad thường không tự nối lại sau khi điện thoại ngủ). */
+    private fun reconnectLast() {
+        if (userDisconnected || host != null || stopping) return
+        val addr = prefs.getString("lastHost", null) ?: return
+        val d = adapter?.bondedDevices?.firstOrNull { it.address == addr } ?: return
+        hid?.connect(d)
     }
 
     // ================= Đăng ký & kết nối =================
@@ -117,7 +135,7 @@ class HidDevice(private val ctx: Context, private val onStatus: (String, Boolean
             if (registered) {
                 retries = 0
                 status("Sẵn sàng – bấm “Kết nối” để chọn TV/iPad")
-                pluggedDevice?.let { hid?.connect(it) }
+                if (pluggedDevice != null) hid?.connect(pluggedDevice) else reconnectLast()
             } else {
                 host = null
                 // Bị hệ thống gỡ (vd app khác chiếm, Bluetooth khởi động lại) → tự đăng ký lại
@@ -134,12 +152,23 @@ class HidDevice(private val ctx: Context, private val onStatus: (String, Boolean
             when (state) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     host = device
+                    reconnectTries = 0
+                    userDisconnected = false
+                    prefs.edit().putString("lastHost", device.address).apply()
                     status("Đã kết nối: ${device.name ?: device.address}", true)
                 }
                 BluetoothProfile.STATE_CONNECTING -> status("Đang kết nối ${device.name ?: ""}…")
                 BluetoothProfile.STATE_DISCONNECTED -> {
-                    if (host?.address == device.address) host = null
-                    status("Đã ngắt kết nối", false)
+                    val wasHost = host?.address == device.address
+                    if (wasHost) host = null
+                    if (wasHost && !userDisconnected && !stopping && reconnectTries < 5) {
+                        // Rớt kết nối ngoài ý muốn → tự nối lại
+                        reconnectTries++
+                        status("Mất kết nối, đang nối lại (lần $reconnectTries)…", false)
+                        h.postDelayed({ reconnectLast() }, 1500L * reconnectTries)
+                    } else {
+                        status("Đã ngắt kết nối", false)
+                    }
                 }
             }
         }
@@ -163,12 +192,17 @@ class HidDevice(private val ctx: Context, private val onStatus: (String, Boolean
     fun bondedDevices(): List<BluetoothDevice> = adapter?.bondedDevices?.toList() ?: emptyList()
 
     fun connect(device: BluetoothDevice) {
+        userDisconnected = false
+        reconnectTries = 0
         val p = hid ?: return status("Chưa sẵn sàng, đợi vài giây", false)
         host?.let { if (it.address != device.address) p.disconnect(it) }
         if (!p.connect(device)) status("Không nối được ${device.name ?: device.address}")
     }
 
-    fun disconnect() { host?.let { hid?.disconnect(it) } }
+    fun disconnect() { userDisconnected = true; host?.let { hid?.disconnect(it) } }
+
+    /** Gọi khi mở lại app: nếu đang rớt thì nối lại ngay. */
+    fun ensureConnected() { h.post { reconnectTries = 0; reconnectLast() } }
 
     fun stop() {
         stopping = true

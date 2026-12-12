@@ -68,16 +68,18 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("phonekeys", MODE_PRIVATE)
 
-        hid = HidDevice(this) { text, connected ->
-            statusText.text = text
-            statusText.setTextColor(if (connected) Color.parseColor("#6EE7A0") else Color.parseColor("#C9CED8"))
-        }
+        hid = Hub.hid(this)
         input = InputState(hid)
         controls = ControlView(this, input, hid)
         air = AirMouse(this, hid, { input.airPaused }, { displayRotation() })
         applySettings()
 
         setContentView(buildUi())
+        statusText.text = hid.lastStatus
+        hid.onStatus = { text, connected ->
+            statusText.text = text
+            statusText.setTextColor(if (connected) Color.parseColor("#6EE7A0") else Color.parseColor("#C9CED8"))
+        }
         hideSystemBars()
         selectPanel(prefs.getInt("panel", 0).coerceIn(0, Panels.all.size - 1))
 
@@ -85,14 +87,32 @@ class MainActivity : Activity() {
             addAction(BluetoothDevice.ACTION_FOUND)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         })
+        // Bấm "Thoát" trên thông báo → đóng app
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(stopReceiver, IntentFilter(HidService.ACTION_STOPPED), RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(stopReceiver, IntentFilter(HidService.ACTION_STOPPED))
+        }
 
-        if (hasPermissions()) hid.start() else requestPermissions(neededPermissions(), 1)
+        if (hasPermissions()) startHid() else requestPermissions(requestedPermissions(), 1)
+    }
+
+    private val stopReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { finish() }
+    }
+
+    private fun startHid() {
+        HidService.start(this)   // chạy nền để không rớt khi tắt màn hình
+        hid.start()
     }
 
     override fun onDestroy() {
         unregisterReceiver(btReceiver)
+        unregisterReceiver(stopReceiver)
         air.stop()
-        hid.stop()
+        hid.onStatus = null
+        // Chỉ tắt hẳn khi người dùng thoát app (nút Back), không phải khi hệ thống đóng màn hình
+        if (isFinishing) HidService.stop(this)
         super.onDestroy()
     }
 
@@ -100,6 +120,7 @@ class MainActivity : Activity() {
         super.onResume()
         resumed = true
         updateAir()
+        if (hasPermissions()) hid.ensureConnected()
     }
 
     override fun onPause() {
@@ -293,6 +314,21 @@ class MainActivity : Activity() {
         check("Phản hồi nhanh (giữ Bluetooth luôn thức, tốn pin hơn chút)", "fastLink", true)
         check("Rung khi bấm", "haptics", true)
         check("Chuột bay: nút âm lượng = click trái/phải", "volClick", true)
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
+            box.addView(Button(this).apply {
+                text = "Tắt tối ưu pin (chống rớt khi tắt màn hình)"
+                isAllCaps = false
+                setOnClickListener {
+                    @SuppressLint("BatteryLife")
+                    val i = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        android.net.Uri.parse("package:$packageName"))
+                    try { startActivity(i) } catch (_: Exception) {
+                        startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
+                }
+            })
+        }
 
         AlertDialog.Builder(this)
             .setTitle("Cài đặt")
@@ -304,7 +340,7 @@ class MainActivity : Activity() {
     // ================= Chọn máy =================
 
     private fun showDevicePicker() {
-        if (!hasPermissions()) return requestPermissions(neededPermissions(), 1)
+        if (!hasPermissions()) return requestPermissions(requestedPermissions(), 1)
         val devices = mutableListOf<BluetoothDevice>()
         val names = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1)
         fun add(d: BluetoothDevice) {
@@ -346,13 +382,17 @@ class MainActivity : Activity() {
             Manifest.permission.BLUETOOTH_ADVERTISE,
         ) else arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
 
+    private fun requestedPermissions(): Array<String> =
+        if (Build.VERSION.SDK_INT >= 33) neededPermissions() + Manifest.permission.POST_NOTIFICATIONS
+        else neededPermissions()
+
     private fun hasPermissions() = neededPermissions().all {
         checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, results)
-        if (hasPermissions()) hid.start()
+        if (hasPermissions()) startHid()
         else statusText.text = "Cần cấp quyền Bluetooth để dùng app"
     }
 }
