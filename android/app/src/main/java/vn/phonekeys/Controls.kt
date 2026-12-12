@@ -216,7 +216,7 @@ object Panels {
             DPad(0.6f, 1.6f, 4.6f, 4.6f),
             // Cụm giữa
             Btn("Select", Action.Pad(Hid.PAD_SELECT), -3.9f, 0.5f, 2.2f, 0.9f, 1).anchor(ANCHOR_C),
-            Btn("⌂", Action.Pad(Hid.PAD_MODE), -0.65f, 0.35f, 1.3f, 1.3f, 2).anchor(ANCHOR_C),
+            Btn("⌂", Action.Consumer(Hid.CC_HOME), -0.65f, 0.35f, 1.3f, 1.3f, 2).anchor(ANCHOR_C),
             Btn("Start", Action.Pad(Hid.PAD_START), 1.7f, 0.5f, 2.2f, 0.9f, 1).anchor(ANCHOR_C),
             Btn("L3", Action.Pad(Hid.PAD_L3), -3.9f, 1.95f, 2.2f, 0.9f, 1).anchor(ANCHOR_C),
             Btn("R3", Action.Pad(Hid.PAD_R3), 1.7f, 1.95f, 2.2f, 0.9f, 1).anchor(ANCHOR_C),
