@@ -20,7 +20,7 @@ import kotlin.math.min
 class ControlView(ctx: Context, private val input: InputState, private val hid: HidDevice) : View(ctx) {
 
     var panel: Panel = Panels.gameKeyboard
-        set(value) { releaseAll(); field = value; invalidate() }
+        set(value) { releaseAll(); field = value; relayout(); invalidate() }
 
     var touchSpeed = 1.5f
     var haptics = true
@@ -63,20 +63,58 @@ class ControlView(ctx: Context, private val input: InputState, private val hid: 
     private fun ch() = height / panel.rows
 
     /** Kích thước 1 ô (ô vuông với trang square). */
-    private fun unit() = min(cw(), ch())
+    private fun unit() = if (panel.square && origins.isNotEmpty()) sqUnit else min(cw(), ch())
+
+    // ----- Bố cục trang "square": gốc toạ độ cho từng cụm (trái / giữa / phải) -----
+    private var sqUnit = 1f
+    private val origins = HashMap<Int, android.graphics.PointF>()
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        releaseAll()
+        relayout()
+    }
+
+    /**
+     * Màn ngang: cụm trái bám mép trái, cụm giữa ở giữa, cụm phải bám mép phải.
+     * Màn dọc: xếp các cụm chồng lên nhau (trái → giữa → phải), canh giữa theo chiều ngang.
+     */
+    private fun relayout() {
+        origins.clear()
+        if (!panel.square || width == 0 || height == 0) return
+        if (width >= height) {
+            val u = min(width / panel.cols, height / panel.rows)
+            val y0 = (height - panel.rows * u) / 2f
+            sqUnit = u
+            origins[ANCHOR_L] = android.graphics.PointF(0f, y0)
+            origins[ANCHOR_C] = android.graphics.PointF(width / 2f, y0)
+            origins[ANCHOR_R] = android.graphics.PointF(width - panel.side * u, y0)
+            return
+        }
+        val boxes = listOf(ANCHOR_L, ANCHOR_C, ANCHOR_R).mapNotNull { a ->
+            val els = panel.elements.filter { it.anchor == a }
+            if (els.isEmpty()) null
+            else a to RectF(els.minOf { it.x }, els.minOf { it.y }, els.maxOf { it.x + it.w }, els.maxOf { it.y + it.h })
+        }
+        val gap = 0.4f
+        val totalH = boxes.sumOf { it.second.height().toDouble() }.toFloat() + gap * (boxes.size - 1)
+        val maxW = boxes.maxOf { it.second.width() }
+        val u = min(width / maxW, height / totalH)
+        sqUnit = u
+        var top = (height - totalH * u) / 2f
+        for ((a, b) in boxes) {
+            origins[a] = android.graphics.PointF((width - b.width() * u) / 2f - b.left * u, top - b.top * u)
+            top += (b.height() + gap) * u
+        }
+    }
 
     private fun rectOf(e: Element, out: RectF = r, pad: Float = unit() * 0.05f): RectF {
-        if (!panel.square) {
+        val o = if (panel.square) origins[e.anchor] else null
+        if (o == null) {
             out.set(e.x * cw() + pad, e.y * ch() + pad, (e.x + e.w) * cw() - pad, (e.y + e.h) * ch() - pad)
         } else {
-            val u = unit()
-            val y0 = (height - panel.rows * u) / 2f
-            val x0 = when (e.anchor) {
-                ANCHOR_C -> width / 2f
-                ANCHOR_R -> width - panel.side * u
-                else -> 0f
-            }
-            out.set(x0 + e.x * u + pad, y0 + e.y * u + pad, x0 + (e.x + e.w) * u - pad, y0 + (e.y + e.h) * u - pad)
+            val u = sqUnit
+            out.set(o.x + e.x * u + pad, o.y + e.y * u + pad, o.x + (e.x + e.w) * u - pad, o.y + (e.y + e.h) * u - pad)
         }
         return out
     }

@@ -220,6 +220,7 @@ object Panels {
             Btn("Start", Action.Pad(Hid.PAD_START), 1.7f, 0.5f, 2.2f, 0.9f, 1).anchor(ANCHOR_C),
             Btn("L3", Action.Pad(Hid.PAD_L3), -3.9f, 1.95f, 2.2f, 0.9f, 1).anchor(ANCHOR_C),
             Btn("R3", Action.Pad(Hid.PAD_R3), 1.7f, 1.95f, 2.2f, 0.9f, 1).anchor(ANCHOR_C),
+            Btn("↩ Back", Action.Consumer(Hid.CC_BACK), -1.1f, 1.95f, 2.2f, 0.9f, 1).anchor(ANCHOR_C),
             Stick(false, -4.4f, 3.2f, 4.2f, 4.6f).anchor(ANCHOR_C),
             Stick(true, 0.2f, 3.2f, 4.2f, 4.6f).anchor(ANCHOR_C),
             // Cụm phải

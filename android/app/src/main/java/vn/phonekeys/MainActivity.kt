@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var air: AirMouse
     private lateinit var statusText: TextView
     private val tabButtons = mutableListOf<Button>()
+    private lateinit var rotateButton: Button
     private var panelIndex = 0
     private var resumed = false
 
@@ -157,6 +158,8 @@ class MainActivity : Activity() {
             maxLines = 1
         }
         bar.addView(statusText, LinearLayout.LayoutParams(0, -2, 1f))
+        rotateButton = smallButton(rotationLabel()) { cycleRotation() }
+        bar.addView(rotateButton)
         bar.addView(smallButton("⚙") { showSettings() })
         bar.addView(smallButton("Kết nối") { showDevicePicker() })
 
@@ -199,11 +202,30 @@ class MainActivity : Activity() {
         tabButtons.forEachIndexed { j, b ->
             b.setTextColor(if (j == i) Color.parseColor("#4F8CFF") else Color.WHITE)
         }
-        requestedOrientation =
-            if (p.portrait) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        applyOrientation()
         updateAir()
         if (p.airMouse && !air.available) statusText.text = "Máy không có con quay hồi chuyển – chuột bay không dùng được"
+    }
+
+    // ----- Xoay màn hình: 0 theo trang, 1 luôn ngang, 2 luôn dọc, 3 tự xoay -----
+    private val rotationNames = arrayOf("⟳ Theo trang", "▭ Ngang", "▯ Dọc", "⟳ Tự xoay")
+    private fun rotationMode() = prefs.getInt("rotation", 0).coerceIn(0, 3)
+    private fun rotationLabel() = rotationNames[rotationMode()]
+
+    private fun cycleRotation() {
+        prefs.edit().putInt("rotation", (rotationMode() + 1) % 4).apply()
+        rotateButton.text = rotationLabel()
+        applyOrientation()
+    }
+
+    private fun applyOrientation() {
+        requestedOrientation = when (rotationMode()) {
+            1 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            2 -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            3 -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            else -> if (Panels.all[panelIndex].portrait) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
     }
 
     private fun updateAir() {
