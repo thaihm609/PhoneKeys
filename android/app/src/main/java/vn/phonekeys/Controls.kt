@@ -133,18 +133,39 @@ object Panels {
         )
     )
 
-    val shortcuts = Panel(
-        "Phím tắt", 6f, 4f, rows(
-            Row(0f).c("⌂ Home", Hid.CC_HOME).c("↩ Back", Hid.CC_BACK).c("☰ Menu", Hid.CC_MENU)
-                .c("🔍 Tìm", Hid.CC_SEARCH).k("Đa nhiệm", Hid.LALT, Hid.TAB, style = 1).c("⏻ Nguồn", Hid.CC_POWER),
-            Row(1f).c("🔉 Vol −", Hid.CC_VOL_DOWN).c("🔇 Tắt tiếng", Hid.CC_MUTE).c("🔊 Vol +", Hid.CC_VOL_UP)
-                .c("🔅 Sáng −", Hid.CC_BRIGHT_DOWN).c("🔆 Sáng +", Hid.CC_BRIGHT_UP).k("Esc", Hid.ESC),
-            Row(2f).c("⏮", Hid.CC_PREV).c("⏪", Hid.CC_REWIND).c("⏯", Hid.CC_PLAY_PAUSE)
-                .c("⏩", Hid.CC_FAST_FORWARD).c("⏭", Hid.CC_NEXT).c("⏹", Hid.CC_STOP),
-            Row(3f).k("←", Hid.LEFT).k("↑", Hid.UP).k("↓", Hid.DOWN).k("→", Hid.RIGHT)
-                .k("OK", Hid.ENTER).k("⌫", Hid.BKSP),
+    /** Phím tắt: nút hệ thống/media bên trái, cụm điều hướng chữ thập như điều khiển TV bên phải. */
+    val shortcuts = run {
+        fun cc(label: String, usage: Int, x: Float, y: Float, w: Float = 2.4f) =
+            Btn(label, Action.Consumer(usage), x, y, w, 1.4f, 1)
+        fun key(label: String, code: Int, x: Float, y: Float, w: Float, h: Float, style: Int = 0) =
+            Btn(label, Action.Keys(code), x, y, w, h, style).anchor(ANCHOR_R)
+        Panel(
+            "Phím tắt", 16f, 6f, listOf(
+                // Cụm trái: hệ thống & media
+                cc("⌂ Home", Hid.CC_HOME, 0.1f, 0.1f), cc("↩ Back", Hid.CC_BACK, 2.6f, 0.1f),
+                cc("☰ Menu", Hid.CC_MENU, 5.1f, 0.1f),
+                Btn("Đa nhiệm", Action.Keys(Hid.LALT, Hid.TAB), 7.6f, 0.1f, 2.4f, 1.4f, 1),
+                cc("🔉 Vol −", Hid.CC_VOL_DOWN, 0.1f, 1.6f), cc("🔇 Tắt tiếng", Hid.CC_MUTE, 2.6f, 1.6f),
+                cc("🔊 Vol +", Hid.CC_VOL_UP, 5.1f, 1.6f), cc("⏻ Nguồn", Hid.CC_POWER, 7.6f, 1.6f),
+                cc("⏮", Hid.CC_PREV, 0.1f, 3.1f, 1.9f), cc("⏪", Hid.CC_REWIND, 2.1f, 3.1f, 1.9f),
+                cc("⏯", Hid.CC_PLAY_PAUSE, 4.1f, 3.1f, 1.9f), cc("⏩", Hid.CC_FAST_FORWARD, 6.1f, 3.1f, 1.9f),
+                cc("⏭", Hid.CC_NEXT, 8.1f, 3.1f, 1.9f),
+                cc("🔍 Tìm", Hid.CC_SEARCH, 0.1f, 4.6f), cc("⏹ Dừng", Hid.CC_STOP, 2.6f, 4.6f),
+                cc("🔅 Sáng −", Hid.CC_BRIGHT_DOWN, 5.1f, 4.6f), cc("🔆 Sáng +", Hid.CC_BRIGHT_UP, 7.6f, 4.6f),
+                // Cụm phải: điều hướng chữ thập
+                key("Esc", Hid.ESC, 0.1f, 0.1f, 1.8f, 1.8f, 1),
+                key("▲", Hid.UP, 2.0f, 0.1f, 2.0f, 1.9f),
+                key("⌫", Hid.BKSP, 4.1f, 0.1f, 1.8f, 1.8f, 1),
+                key("◀", Hid.LEFT, 0.1f, 2.05f, 1.9f, 1.9f),
+                key("OK", Hid.ENTER, 2.05f, 2.05f, 1.9f, 1.9f, 2),
+                key("▶", Hid.RIGHT, 4.0f, 2.05f, 1.9f, 1.9f),
+                Btn("↩", Action.Consumer(Hid.CC_BACK), 0.1f, 4.1f, 1.8f, 1.8f, 1).anchor(ANCHOR_R),
+                key("▼", Hid.DOWN, 2.0f, 4.0f, 2.0f, 1.9f),
+                Btn("⌂", Action.Consumer(Hid.CC_HOME), 4.1f, 4.1f, 1.8f, 1.8f, 1).anchor(ANCHOR_R),
+            ),
+            square = true, side = 6f,
         )
-    )
+    }
 
     val touchpad = Panel(
         "Touchpad", 16f, 6f, listOf(
