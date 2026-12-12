@@ -22,6 +22,10 @@ class ControlView(ctx: Context, private val input: InputState, private val hid: 
     var panel: Panel = Panels.gameKeyboard
         set(value) { releaseAll(); field = value; relayout(); invalidate() }
 
+    /** Trang đang hiển thị: bố cục dọc riêng nếu màn hình đang dọc. */
+    private val cur: Panel
+        get() = if (height > width) panel.portraitVariant ?: panel else panel
+
     var touchSpeed = 1.5f
     var haptics = true
 
@@ -59,14 +63,15 @@ class ControlView(ctx: Context, private val input: InputState, private val hid: 
 
     init { setBackgroundColor(Color.parseColor("#14161C")) }
 
-    private fun cw() = width / panel.cols
-    private fun ch() = height / panel.rows
+    private fun cw() = width / cur.cols
+    private fun ch() = height / cur.rows
 
     /** Kích thước 1 ô (ô vuông với trang square). */
-    private fun unit() = if (panel.square && origins.isNotEmpty()) sqUnit else min(cw(), ch())
+    private fun unit() = if (origins.isNotEmpty()) min(ux, uy) else min(cw(), ch())
 
-    // ----- Bố cục trang "square": gốc toạ độ cho từng cụm (trái / giữa / phải) -----
-    private var sqUnit = 1f
+    // ----- Bố cục theo cụm: gốc toạ độ cho từng cụm (trái / giữa / phải) -----
+    private var ux = 1f
+    private var uy = 1f
     private val origins = HashMap<Int, android.graphics.PointF>()
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -76,59 +81,67 @@ class ControlView(ctx: Context, private val input: InputState, private val hid: 
     }
 
     /**
-     * Màn ngang: cụm trái bám mép trái, cụm giữa ở giữa, cụm phải bám mép phải.
-     * Màn dọc: xếp các cụm chồng lên nhau (trái → giữa → phải), canh giữa theo chiều ngang.
+     * Màn ngang (trang square): cụm trái bám mép trái, cụm giữa ở giữa, cụm phải bám mép phải.
+     * Màn dọc (square hoặc stack): các cụm xếp chồng, rộng hết màn hình, canh sát đáy
+     * (gần ngón cái) và chừa lề cho góc bo màn hình.
      */
     private fun relayout() {
         origins.clear()
-        if (!panel.square || width == 0 || height == 0) return
-        if (width >= height) {
-            val u = min(width / panel.cols, height / panel.rows)
-            val y0 = (height - panel.rows * u) / 2f
-            sqUnit = u
-            origins[ANCHOR_L] = android.graphics.PointF(0f, y0)
-            origins[ANCHOR_C] = android.graphics.PointF(width / 2f, y0)
-            origins[ANCHOR_R] = android.graphics.PointF(width - panel.side * u, y0)
+        val p = cur
+        if (width == 0 || height == 0) return
+        val portrait = height > width
+        if (portrait && (p.square || p.stack)) {
+            val boxes = p.portraitOrder.mapNotNull { a ->
+                val els = p.elements.filter { it.anchor == a }
+                if (els.isEmpty()) null
+                else a to RectF(els.minOf { it.x }, els.minOf { it.y }, els.maxOf { it.x + it.w }, els.maxOf { it.y + it.h })
+            }
+            if (boxes.isEmpty()) return
+            val gap = 0.35f
+            val bottomMargin = 0.35f
+            val totalH = boxes.sumOf { it.second.height().toDouble() }.toFloat() + gap * (boxes.size - 1) + bottomMargin
+            val maxW = boxes.maxOf { it.second.width() } + 0.2f
+            var x = width / maxW
+            var y = height / totalH
+            if (p.square) { val u = min(x, y); x = u; y = u } else y = min(y, x * 1.3f)
+            ux = x; uy = y
+            var top = height - totalH * uy
+            for ((a, b) in boxes) {
+                origins[a] = android.graphics.PointF((width - b.width() * ux) / 2f - b.left * ux, top - b.top * uy)
+                top += (b.height() + gap) * uy
+            }
             return
         }
-        val boxes = listOf(ANCHOR_L, ANCHOR_C, ANCHOR_R).mapNotNull { a ->
-            val els = panel.elements.filter { it.anchor == a }
-            if (els.isEmpty()) null
-            else a to RectF(els.minOf { it.x }, els.minOf { it.y }, els.maxOf { it.x + it.w }, els.maxOf { it.y + it.h })
-        }
-        val gap = 0.4f
-        val totalH = boxes.sumOf { it.second.height().toDouble() }.toFloat() + gap * (boxes.size - 1)
-        val maxW = boxes.maxOf { it.second.width() }
-        val u = min(width / maxW, height / totalH)
-        sqUnit = u
-        var top = (height - totalH * u) / 2f
-        for ((a, b) in boxes) {
-            origins[a] = android.graphics.PointF((width - b.width() * u) / 2f - b.left * u, top - b.top * u)
-            top += (b.height() + gap) * u
+        if (p.square) {
+            val u = min(width / p.cols, height / p.rows)
+            ux = u; uy = u
+            val y0 = (height - p.rows * u) / 2f
+            origins[ANCHOR_L] = android.graphics.PointF(0f, y0)
+            origins[ANCHOR_C] = android.graphics.PointF(width / 2f, y0)
+            origins[ANCHOR_R] = android.graphics.PointF(width - p.side * u, y0)
         }
     }
 
     private fun rectOf(e: Element, out: RectF = r, pad: Float = unit() * 0.05f): RectF {
-        val o = if (panel.square) origins[e.anchor] else null
+        val o = if (origins.isNotEmpty()) origins[e.anchor] else null
         if (o == null) {
             out.set(e.x * cw() + pad, e.y * ch() + pad, (e.x + e.w) * cw() - pad, (e.y + e.h) * ch() - pad)
         } else {
-            val u = sqUnit
-            out.set(o.x + e.x * u + pad, o.y + e.y * u + pad, o.x + (e.x + e.w) * u - pad, o.y + (e.y + e.h) * u - pad)
+            out.set(o.x + e.x * ux + pad, o.y + e.y * uy + pad, o.x + (e.x + e.w) * ux - pad, o.y + (e.y + e.h) * uy - pad)
         }
         return out
     }
 
     private val hitRect = RectF()
     private fun hit(x: Float, y: Float): Element? =
-        panel.elements.lastOrNull { rectOf(it, hitRect, 0f).contains(x, y) }
+        cur.elements.lastOrNull { rectOf(it, hitRect, 0f).contains(x, y) }
 
     // ================= Vẽ =================
 
     override fun onDraw(canvas: Canvas) {
         val unit = unit()
         val radius = unit * 0.18f
-        for (e in panel.elements) {
+        for (e in cur.elements) {
             val rc = rectOf(e)
             when (e) {
                 is Btn -> {

@@ -60,6 +60,11 @@ class Panel(
     /** Ô vuông (nút tròn không méo); cụm trái bám mép trái, cụm phải rộng [side] ô bám mép phải. */
     val square: Boolean = false,
     val side: Float = 6f,
+    /** Màn dọc: xếp các cụm chồng lên nhau theo thứ tự này (dùng cho trang square hoặc stack). */
+    val stack: Boolean = false,
+    val portraitOrder: List<Int> = listOf(ANCHOR_L, ANCHOR_C, ANCHOR_R),
+    /** Bố cục riêng cho màn dọc (nếu có). */
+    val portraitVariant: Panel? = null,
 )
 
 // ================= Trình dựng hàng phím =================
@@ -81,26 +86,49 @@ private class Row(val y: Float, var x: Float = 0f) {
 }
 
 private fun rows(vararg r: Row) = r.flatMap { it.out }
+private fun List<Element>.anchorAll(a: Int) = onEach { it.anchor = a }
 
 // ================= Các trang =================
 
 object Panels {
 
     val gameKeyboard = Panel(
-        "Phím game", 16f, 6f, rows(
+        "Phím game", 16f, 6f,
+        rows(
             Row(0f).k("Esc", Hid.ESC).digits(listOf(1, 2, 3, 4, 5)),
             Row(1f).k("Tab", Hid.TAB).letters("QWERT"),
             Row(2f).k("Shift", Hid.LSHIFT).letters("ASDFG"),
             Row(3f).k("Ctrl", Hid.LCTRL).letters("ZXCVB"),
             Row(4f).k("Alt", Hid.LALT).k("Space", Hid.SPACE, w = 5f, h = 2f),
             Row(5f).k("~", Hid.GRAVE),
+        ).anchorAll(ANCHOR_L) + rows(
             Row(0f, 10f).fkeys(1..6),
             Row(1f, 10f).digits(listOf(6, 7, 8, 9, 0)).k("⌫", Hid.BKSP),
             Row(2f, 10f).letters("YUIOP").k("Enter", Hid.ENTER, h = 2f),
             Row(3f, 10f).letters("HJKLM"),
             Row(4f, 10f).letters("N").at(13f).k("↑", Hid.UP),
             Row(5f, 12f).k("←", Hid.LEFT).k("↓", Hid.DOWN).k("→", Hid.RIGHT),
-        )
+        ).anchorAll(ANCHOR_R),
+        // Màn dọc: cụm chữ/số/mũi tên ở trên, cụm WASD ở dưới gần ngón cái
+        stack = true, portraitOrder = listOf(ANCHOR_R, ANCHOR_L),
+    )
+
+    /** Bàn phím đầy đủ cho màn dọc: 10 phím mỗi hàng như bàn phím điện thoại. */
+    private val fullKeyboardPortrait = Panel(
+        "Bàn phím", 10f, 7f, rows(
+            Row(0f).digits(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 0)),
+            Row(1f).letters("QWERTYUIOP"),
+            Row(2f).k("Tab", Hid.TAB, style = 1).letters("ASDFGHJKL"),
+            Row(3f).k("Shift", Hid.LSHIFT, w = 1.5f).letters("ZXCVBNM").k("⌫", Hid.BKSP, w = 1.5f, style = 1),
+            Row(4f).k("Esc", Hid.ESC, style = 1).k("`", Hid.GRAVE).k("-", Hid.MINUS).k("=", Hid.EQUAL)
+                .k("[", Hid.LBRACKET).k("]", Hid.RBRACKET).k("\\", Hid.BACKSLASH).k(";", Hid.SEMICOLON)
+                .k("'", Hid.QUOTE).k("/", Hid.SLASH),
+            Row(5f).k("Ctrl", Hid.LCTRL, w = 1.2f).k("Win", Hid.LGUI, w = 1.1f).k("Alt", Hid.LALT, w = 1.1f)
+                .k("Space", Hid.SPACE, w = 4.6f).k(",", Hid.COMMA).k(".", Hid.DOT),
+            Row(6f).k("Caps", Hid.CAPS, w = 2f, style = 1).k("←", Hid.LEFT, w = 1.5f).k("↑", Hid.UP, w = 1.5f)
+                .k("↓", Hid.DOWN, w = 1.5f).k("→", Hid.RIGHT, w = 1.5f).k("Enter", Hid.ENTER, w = 2f, style = 1),
+        ),
+        stack = true,
     )
 
     val fullKeyboard = Panel(
@@ -116,7 +144,8 @@ object Panels {
             Row(4f).k("Ctrl", Hid.LCTRL, w = 1.5f).k("Win", Hid.LGUI, w = 1.25f).k("Alt", Hid.LALT, w = 1.25f)
                 .k("Space", Hid.SPACE, w = 6f).k("Esc", Hid.ESC)
                 .k("←", Hid.LEFT).k("↑", Hid.UP).k("↓", Hid.DOWN).k("→", Hid.RIGHT),
-        )
+        ),
+        portraitVariant = fullKeyboardPortrait,
     )
 
     val functionKeys = Panel(
@@ -130,7 +159,8 @@ object Panels {
             Row(4f).k("Win", Hid.LGUI, w = 2f).k("Alt+Tab", Hid.LALT, Hid.TAB, w = 2f, style = 1)
                 .k("Alt+F4", Hid.LALT, Hid.f(4), w = 2f, style = 1).k("Space", Hid.SPACE, w = 2f)
                 .k("⌫", Hid.BKSP, w = 2f).k("Enter", Hid.ENTER, w = 2f),
-        )
+        ),
+        stack = true,
     )
 
     /** Phím tắt: nút hệ thống/media bên trái, cụm điều hướng chữ thập như điều khiển TV bên phải. */
@@ -204,6 +234,30 @@ object Panels {
         portrait = true, airMouse = true,
     )
 
+    /** Tay cầm cho màn dọc (cầm như Game Boy). */
+    private val gamepadPortrait = Panel(
+        "Tay cầm", 10f, 13.6f, listOf(
+            Btn("L2", Action.Pad(Hid.PAD_L2), 0.2f, 0.2f, 2.3f, 1f, 1),
+            Btn("L1", Action.Pad(Hid.PAD_L1), 2.6f, 0.2f, 2.3f, 1f, 1),
+            Btn("R1", Action.Pad(Hid.PAD_R1), 5.1f, 0.2f, 2.3f, 1f, 1),
+            Btn("R2", Action.Pad(Hid.PAD_R2), 7.5f, 0.2f, 2.3f, 1f, 1),
+            DPad(0.2f, 1.5f, 4.4f, 4.4f),
+            Btn("Y", Action.Pad(Hid.PAD_Y), 6.68f, 1.5f, 1.45f, 1.45f, 2),
+            Btn("X", Action.Pad(Hid.PAD_X), 5.2f, 2.98f, 1.45f, 1.45f, 2),
+            Btn("B", Action.Pad(Hid.PAD_B), 8.16f, 2.98f, 1.45f, 1.45f, 2),
+            Btn("A", Action.Pad(Hid.PAD_A), 6.68f, 4.46f, 1.45f, 1.45f, 2),
+            Btn("Select", Action.Pad(Hid.PAD_SELECT), 0.3f, 6.35f, 2.3f, 0.9f, 1),
+            Btn("L3", Action.Pad(Hid.PAD_L3), 2.75f, 6.35f, 1.45f, 0.9f, 1),
+            Btn("⌂", Action.Consumer(Hid.CC_HOME), 4.35f, 6.15f, 1.3f, 1.3f, 2),
+            Btn("R3", Action.Pad(Hid.PAD_R3), 5.8f, 6.35f, 1.45f, 0.9f, 1),
+            Btn("Start", Action.Pad(Hid.PAD_START), 7.4f, 6.35f, 2.3f, 0.9f, 1),
+            Btn("↩ Back", Action.Consumer(Hid.CC_BACK), 3.9f, 7.65f, 2.2f, 0.9f, 1),
+            Stick(false, 0.2f, 8.8f, 4.6f, 4.6f),
+            Stick(true, 5.2f, 8.8f, 4.6f, 4.6f),
+        ),
+        square = true, side = 10f,
+    )
+
     /**
      * Tay cầm cho giả lập (RetroArch, Lemuroid, PPSSPP, Dolphin…) trên Android TV.
      * Bố cục kiểu PlayStation: D-pad bên trái, A/B/X/Y bên phải, 2 cần analog ở giữa phía dưới.
@@ -232,6 +286,7 @@ object Panels {
             Btn("A", Action.Pad(Hid.PAD_A), 2.2f, 4.75f, 1.55f, 1.55f, 2).anchor(ANCHOR_R),
         ),
         square = true, side = 6f,
+        portraitVariant = gamepadPortrait,
     )
 
     val all = listOf(gameKeyboard, fullKeyboard, functionKeys, shortcuts, touchpad, airMouse, gamepad)
