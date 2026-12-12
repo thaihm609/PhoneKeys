@@ -94,3 +94,14 @@ Cắm ESP32 vào sạc dự phòng hoặc cổng USB của TV là chạy. Đèn 
 * Thêm chuột / touchpad (thêm collection Mouse vào HID descriptor).
 * Cho app Android dùng cả chế độ ESP32 (cho máy bị ROM chặn HID).
 * Trình chỉnh bố cục kéo-thả và lưu nhiều profile cho từng game.
+
+## Bản 2 (iPhone + ESP32)
+
+App iOS có đủ 7 trang như Android: phím game, bàn phím, F1–F12, phím tắt, touchpad, chuột bay (con quay),
+tay cầm; có nút xoay màn hình và bố cục riêng cho màn dọc. Firmware ESP32 bản 2 giả lập cả bàn phím, chuột,
+phím media và tay cầm.
+
+* Nạp firmware mới (`esp32-bridge-*.bin`), rồi **xoá "PhoneKeys Bridge" khỏi Bluetooth của TV/iPad và ghép lại**
+  (thiết bị đã đổi khai báo).
+* Tay cầm chỉ dùng được trên Android TV; iPad không nhận tay cầm HID chung.
+* Nút âm lượng làm click chỉ có trên Android (iOS không cho app đọc nút âm lượng).
